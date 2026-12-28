@@ -1,5 +1,7 @@
 (() => {
-    const STORAGE_KEY = 'pengeluaran_harian_v1';
+    const SUPABASE_URL = 'https://raqdnttpopptfgclrung.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_6ON-4Q0mzoas1BfODjXVTw_EahKUApv';
+
     const CATEGORIES = ['Makan', 'Transport', 'Belanja', 'Tagihan', 'Hiburan', 'Kesehatan', 'Lainnya'];
     const PERIODS = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan' };
     const STATUS_LABELS = { ok: 'Aman', warn: 'Hati-hati', over: 'Melebihi' };
@@ -15,39 +17,22 @@
         close: '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
     };
 
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
     const state = {
-        db: loadDb(),
-        authMode: 'login', // 'login' | 'register'
+        booting: true,
+        busy: false,
+        user: null,
+        budget: null,
+        expenses: [],
+        authMode: 'login',
         selectedDate: todayIso(),
         editingExpenseId: null,
         toast: null,
+        bannerError: null,
         errors: {},
         settingsOpen: false,
     };
-
-    function loadDb() {
-        try {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            if (raw) {
-                const parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === 'object') {
-                    return {
-                        users: Array.isArray(parsed.users) ? parsed.users : [],
-                        currentUserId: parsed.currentUserId || null,
-                    };
-                }
-            }
-        } catch (_) {}
-        return { users: [], currentUserId: null };
-    }
-
-    function saveDb() {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.db));
-    }
-
-    function currentUser() {
-        return state.db.users.find((u) => u.id === state.db.currentUserId) || null;
-    }
 
     function esc(str) {
         return String(str ?? '')
@@ -59,7 +44,7 @@
     }
 
     function formatNumber(n) {
-        return Math.abs(Math.trunc(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+        return Math.abs(Math.trunc(Number(n) || 0)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     }
 
     function formatRupiah(amount) {
@@ -92,64 +77,56 @@
     }
 
     function diffDays(startIso, endIso) {
-        const a = parseIso(startIso);
-        const b = parseIso(endIso);
-        return Math.round((b - a) / 86400000);
+        return Math.round((parseIso(endIso) - parseIso(startIso)) / 86400000);
     }
 
     function formatIndonesianDate(iso, withYear = true) {
-        const d = parseIso(iso);
         return new Intl.DateTimeFormat('id-ID', withYear
             ? { day: 'numeric', month: 'long', year: 'numeric' }
             : { day: 'numeric', month: 'long' }
-        ).format(d);
+        ).format(parseIso(iso));
     }
 
     function dayLabel(iso) {
         if (iso === todayIso()) return 'Hari ini';
-        const d = parseIso(iso);
-        const raw = new Intl.DateTimeFormat('id-ID', { weekday: 'long' }).format(d);
+        const raw = new Intl.DateTimeFormat('id-ID', { weekday: 'long' }).format(parseIso(iso));
         return raw.charAt(0).toUpperCase() + raw.slice(1);
     }
 
-    async function hashPassword(password) {
-        if (window.crypto && window.crypto.subtle) {
-            const data = new TextEncoder().encode(password);
-            const buf = await crypto.subtle.digest('SHA-256', data);
-            return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
-        }
-        return btoa(unescape(encodeURIComponent(password)));
+    function displayName(user) {
+        return user?.user_metadata?.name || user?.email?.split('@')[0] || 'Pengguna';
     }
 
-    function summarize(user, dateIso) {
-        const budget = user.budget;
+    function periodBounds(period, dateIso) {
         const d = parseIso(dateIso);
-        let startIso, endIso;
-
-        if (budget.period === 'daily') {
-            startIso = dateIso;
-            endIso = dateIso;
-        } else if (budget.period === 'weekly') {
-            const dow = (d.getDay() + 6) % 7; // Monday = 0
-            startIso = addDays(dateIso, -dow);
-            endIso = addDays(startIso, 6);
-        } else {
-            startIso = toIso(new Date(d.getFullYear(), d.getMonth(), 1));
-            endIso = toIso(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+        if (period === 'daily') return [dateIso, dateIso];
+        if (period === 'weekly') {
+            const dow = (d.getDay() + 6) % 7;
+            const start = addDays(dateIso, -dow);
+            return [start, addDays(start, 6)];
         }
+        return [
+            toIso(new Date(d.getFullYear(), d.getMonth(), 1)),
+            toIso(new Date(d.getFullYear(), d.getMonth() + 1, 0)),
+        ];
+    }
 
+    function summarize(budget, expenses, dateIso) {
+        const [startIso, endIso] = periodBounds(budget.period, dateIso);
         const days = diffDays(startIso, endIso) + 1;
         const daysLeft = diffDays(dateIso, endIso) + 1;
-        const defaultAllowance = Math.floor(budget.amount / days);
-        const overridden = budget.overrideAmount !== null && budget.overrideAmount !== undefined && budget.overrideDate === dateIso;
-        const allowance = overridden ? budget.overrideAmount : defaultAllowance;
 
-        const dayExpenses = user.expenses.filter((e) => e.spentOn === dateIso);
-        const spentDay = dayExpenses.reduce((sum, e) => sum + e.amount, 0);
-        const spentPeriod = user.expenses
-            .filter((e) => e.spentOn >= startIso && e.spentOn <= endIso)
-            .reduce((sum, e) => sum + e.amount, 0);
-        const remaining = budget.amount - spentPeriod;
+        const budgetAmount = Number(budget.amount);
+        const defaultAllowance = Math.floor(budgetAmount / days);
+        const overridden = budget.override_amount !== null && budget.override_amount !== undefined && budget.override_date === dateIso;
+        const allowance = overridden ? Number(budget.override_amount) : defaultAllowance;
+
+        const dayExpenses = expenses.filter((e) => e.spent_on === dateIso);
+        const spentDay = dayExpenses.reduce((sum, e) => sum + Number(e.amount), 0);
+        const spentPeriod = expenses
+            .filter((e) => e.spent_on >= startIso && e.spent_on <= endIso)
+            .reduce((sum, e) => sum + Number(e.amount), 0);
+        const remaining = budgetAmount - spentPeriod;
 
         const ratio = allowance > 0 ? spentDay / allowance : (spentDay > 0 ? Infinity : 0);
         const status = ratio > 1 ? 'over' : (ratio >= WARN_AT ? 'warn' : 'ok');
@@ -161,7 +138,7 @@
             const parts = [`Pengeluaran ${formatRupiah(spentDay - allowance)} di atas batas.`];
             const byCat = {};
             for (const e of dayExpenses) {
-                byCat[e.category] = (byCat[e.category] || 0) + e.amount;
+                byCat[e.category] = (byCat[e.category] || 0) + Number(e.amount);
             }
             const topEntry = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0];
             if (topEntry) {
@@ -190,18 +167,76 @@
             ratio: Number.isFinite(ratio) ? ratio : 1,
             status,
             advice,
-            dayExpenses: [...dayExpenses].sort((a, b) => b.createdAt - a.createdAt),
+            dayExpenses,
         };
     }
 
-    function renderToast() {
-        if (!state.toast) return '';
-        return `
-            <div class="toast" role="status" data-toast>
-                <span>${esc(state.toast)}</span>
-                <button type="button" class="toast-close" data-dismiss-toast aria-label="Tutup notifikasi">${ICONS.close}</button>
-            </div>
-        `;
+    function friendlyError(err) {
+        const msg = String(err?.message || '');
+        if (/invalid login credentials/i.test(msg)) return 'Email atau kata sandi salah.';
+        if (/email not confirmed/i.test(msg)) return 'Email belum dikonfirmasi. Cek inbox emailmu lalu coba masuk lagi.';
+        if (/user already registered/i.test(msg)) return 'Email ini sudah terdaftar. Silakan masuk.';
+        if (/password should be at least/i.test(msg)) return 'Kata sandi minimal 6 karakter.';
+        if (/relation .* does not exist|schema cache/i.test(msg)) {
+            return 'Tabel database belum dibuat di Supabase. Jalankan file supabase/schema.sql di SQL Editor Supabase dulu.';
+        }
+        return msg || 'Terjadi kesalahan. Coba lagi sebentar.';
+    }
+
+    async function loadUserData() {
+        if (!state.user) {
+            state.budget = null;
+            state.expenses = [];
+            return;
+        }
+        state.bannerError = null;
+        const { data: budget, error: budgetErr } = await sb
+            .from('budgets')
+            .select('*')
+            .eq('user_id', state.user.id)
+            .maybeSingle();
+
+        if (budgetErr) {
+            state.bannerError = friendlyError(budgetErr);
+            return;
+        }
+
+        state.budget = budget || null;
+        if (!state.budget) {
+            state.expenses = [];
+            return;
+        }
+
+        const [startIso, endIso] = periodBounds(state.budget.period, state.selectedDate);
+        const { data: expenses, error: expErr } = await sb
+            .from('expenses')
+            .select('*')
+            .eq('user_id', state.user.id)
+            .gte('spent_on', startIso)
+            .lte('spent_on', endIso)
+            .order('id', { ascending: false });
+
+        if (expErr) {
+            state.bannerError = friendlyError(expErr);
+            return;
+        }
+        state.expenses = expenses || [];
+    }
+
+    function renderNotices() {
+        let html = '';
+        if (state.toast) {
+            html += `
+                <div class="toast" role="status" data-toast>
+                    <span>${esc(state.toast)}</span>
+                    <button type="button" class="toast-close" data-dismiss-toast aria-label="Tutup notifikasi">${ICONS.close}</button>
+                </div>
+            `;
+        }
+        if (state.bannerError) {
+            html += `<p class="advice" style="margin:0 0 1rem; border-color:var(--over); color:var(--over);" role="alert">${esc(state.bannerError)}</p>`;
+        }
+        return html;
     }
 
     function renderAuth() {
@@ -212,12 +247,12 @@
                 <div class="auth-head">
                     <h1 class="auth-brand">Pengeluaran Harian</h1>
                     <p class="auth-sub">${isRegister
-                        ? 'Buat akun pribadi untuk menyimpan anggaran dan catatan pengeluaranmu di perangkat ini.'
-                        : 'Catat pengeluaran harianmu, atur batas anggaran, dan pantau sisa uangmu.'
+                        ? 'Buat akun pribadi agar anggaran dan catatanmu tersimpan aman di cloud.'
+                        : 'Catat pengeluaran harianmu, atur batas anggaran, dan pantau sisa uangmu dari perangkat mana saja.'
                     }</p>
                 </div>
 
-                ${renderToast()}
+                ${renderNotices()}
 
                 <section class="panel" aria-labelledby="auth-title">
                     <h2 class="panel-title" id="auth-title">${isRegister ? 'Daftar akun baru' : 'Masuk ke akunmu'}</h2>
@@ -255,7 +290,9 @@
                             </div>
                         ` : ''}
 
-                        <button type="submit" class="btn btn-primary"><span>${isRegister ? 'Daftar' : 'Masuk'}</span></button>
+                        <button type="submit" class="btn btn-primary" ${state.busy ? 'disabled' : ''}>
+                            <span>${state.busy ? 'Memproses...' : (isRegister ? 'Daftar' : 'Masuk')}</span>
+                        </button>
                     </form>
 
                     <p class="auth-switch">
@@ -298,7 +335,9 @@
                     ${err.budgetAmount ? `<p class="error">${esc(err.budgetAmount)}</p>` : ''}
                 </div>
 
-                <button type="submit" class="btn btn-primary"><span>${budget ? 'Simpan anggaran' : 'Mulai'}</span></button>
+                <button type="submit" class="btn btn-primary" ${state.busy ? 'disabled' : ''}>
+                    <span>${state.busy ? 'Menyimpan...' : (budget ? 'Simpan anggaran' : 'Mulai')}</span>
+                </button>
             </form>
         `;
     }
@@ -342,28 +381,30 @@
                 <div class="field">
                     <label for="spent_on">Tanggal</label>
                     <input id="spent_on" name="spent_on" type="date" max="${todayIso()}"
-                           value="${expense ? expense.spentOn : state.selectedDate}" class="${err.spentOn ? 'is-invalid' : ''}" required>
+                           value="${expense ? expense.spent_on : state.selectedDate}" class="${err.spentOn ? 'is-invalid' : ''}" required>
                     ${err.spentOn ? `<p class="error">${esc(err.spentOn)}</p>` : ''}
                 </div>
 
-                <button type="submit" class="btn btn-primary">${ICONS.plus} <span>${isEdit ? 'Simpan perubahan' : 'Simpan'}</span></button>
+                <button type="submit" class="btn btn-primary" ${state.busy ? 'disabled' : ''}>
+                    ${ICONS.plus} <span>${state.busy ? 'Menyimpan...' : (isEdit ? 'Simpan perubahan' : 'Simpan')}</span>
+                </button>
                 ${isEdit ? '<button type="button" class="btn btn-ghost" data-cancel-edit>Batal</button>' : ''}
             </form>
         `;
     }
 
-    function renderHome(user) {
+    function renderHome() {
         const isToday = state.selectedDate === todayIso();
         const label = dayLabel(state.selectedDate);
-        const budget = user.budget;
-
+        const budget = state.budget;
         const editing = state.editingExpenseId
-            ? user.expenses.find((e) => e.id === state.editingExpenseId) || null
+            ? state.expenses.find((e) => String(e.id) === String(state.editingExpenseId)) || null
             : null;
 
         if (editing) {
             return `
                 <main class="page-narrow">
+                    ${renderNotices()}
                     <section class="panel">
                         <h1 class="panel-title">Ubah pengeluaran</h1>
                         ${renderExpenseForm(editing)}
@@ -377,8 +418,8 @@
                 <div class="topbar-brand">
                     <h1 class="brand">Pengeluaran Harian</h1>
                     <div class="user-menu">
-                        <span class="user-name">${esc(user.name)}</span>
-                        <button type="button" class="logout-btn" data-logout>Keluar</button>
+                        <span class="user-name">${esc(displayName(state.user))}</span>
+                        <button type="button" class="logout-btn" data-logout ${state.busy ? 'disabled' : ''}>Keluar</button>
                     </div>
                 </div>
                 ${budget ? `
@@ -403,7 +444,7 @@
         if (!budget) {
             return `
                 ${header}
-                ${renderToast()}
+                ${renderNotices()}
                 <main class="page-narrow">
                     <section class="panel">
                         <h2 class="panel-title">Atur anggaran dulu</h2>
@@ -414,13 +455,13 @@
             `;
         }
 
-        const summary = summarize(user, state.selectedDate);
+        const summary = summarize(budget, state.expenses, state.selectedDate);
         const pct = Math.min(100, Math.round(summary.ratio * 100));
         const err = state.errors;
 
         return `
             ${header}
-            ${renderToast()}
+            ${renderNotices()}
             <main class="grid">
                 <section class="panel area-entry" aria-labelledby="entry-title">
                     <h2 class="panel-title" id="entry-title">Catat pengeluaran</h2>
@@ -448,7 +489,7 @@
                     <dl class="facts">
                         <div>
                             <dt>Anggaran ${PERIODS[budget.period].toLowerCase()}</dt>
-                            <dd>${formatRupiah(budget.amount)}</dd>
+                            <dd>${formatRupiah(Number(budget.amount))}</dd>
                         </div>
                         <div>
                             <dt>${summary.remaining < 0 ? 'Terlampaui' : 'Sisa periode'}</dt>
@@ -485,11 +526,13 @@
                                     <p class="hint">Hanya berlaku untuk tanggal ini. Standar: ${formatRupiah(summary.defaultAllowance)}.</p>
                                     ${err.overrideAmount ? `<p class="error">${esc(err.overrideAmount)}</p>` : ''}
                                 </div>
-                                <button type="submit" class="btn btn-secondary"><span>Ubah hanya hari ini</span></button>
+                                <button type="submit" class="btn btn-secondary" ${state.busy ? 'disabled' : ''}>
+                                    <span>${state.busy ? 'Menyimpan...' : 'Ubah hanya hari ini'}</span>
+                                </button>
                             </form>
 
                             ${summary.overridden ? `
-                                <button type="button" class="btn btn-ghost" data-reset-override>Kembalikan ke batas standar</button>
+                                <button type="button" class="btn btn-ghost" data-reset-override ${state.busy ? 'disabled' : ''}>Kembalikan ke batas standar</button>
                             ` : ''}
                         </div>
                     </details>
@@ -509,7 +552,7 @@
                                         <p class="row-name">${esc(e.name)}</p>
                                         <p class="row-cat">${esc(e.category)}</p>
                                     </div>
-                                    <p class="row-amount">${formatRupiah(e.amount)}</p>
+                                    <p class="row-amount">${formatRupiah(Number(e.amount))}</p>
                                     <div class="row-actions">
                                         <button type="button" class="icon-btn" data-edit-id="${esc(e.id)}" aria-label="Ubah ${esc(e.name)}">${ICONS.edit}</button>
                                         <button type="button" class="icon-btn danger" data-delete-id="${esc(e.id)}" aria-label="Hapus ${esc(e.name)}">${ICONS.trash}</button>
@@ -531,8 +574,11 @@
 
     function render() {
         const root = document.getElementById('app');
-        const user = currentUser();
-        root.innerHTML = user ? renderHome(user) : renderAuth();
+        if (state.booting) {
+            root.innerHTML = '<main class="page-narrow auth-page"><section class="panel"><p class="muted" style="margin:0;text-align:center;">Memuat...</p></section></main>';
+            return;
+        }
+        root.innerHTML = state.user ? renderHome() : renderAuth();
     }
 
     // Live Rupiah formatting
@@ -544,7 +590,7 @@
     });
 
     // Click handlers
-    document.addEventListener('click', (event) => {
+    document.addEventListener('click', async (event) => {
         const el = event.target instanceof Element ? event.target : null;
         if (!el) return;
 
@@ -559,14 +605,20 @@
             event.preventDefault();
             state.authMode = switchAuth.dataset.switchAuth;
             state.errors = {};
+            state.bannerError = null;
             state.toast = null;
             render();
             return;
         }
 
         if (el.closest('[data-logout]')) {
-            state.db.currentUserId = null;
-            saveDb();
+            state.busy = true;
+            render();
+            await sb.auth.signOut();
+            state.busy = false;
+            state.user = null;
+            state.budget = null;
+            state.expenses = [];
             state.editingExpenseId = null;
             state.errors = {};
             state.toast = 'Kamu sudah keluar.';
@@ -578,6 +630,7 @@
         if (el.closest('[data-go-today]')) {
             state.selectedDate = todayIso();
             state.errors = {};
+            await loadUserData();
             render();
             return;
         }
@@ -589,21 +642,28 @@
             if (next <= todayIso()) {
                 state.selectedDate = next;
                 state.errors = {};
+                await loadUserData();
                 render();
             }
             return;
         }
 
         if (el.closest('[data-reset-override]')) {
-            const user = currentUser();
-            if (user && user.budget) {
-                user.budget.overrideAmount = null;
-                user.budget.overrideDate = null;
-                saveDb();
+            state.busy = true;
+            render();
+            const { error } = await sb
+                .from('budgets')
+                .update({ override_amount: null, override_date: null, updated_at: new Date().toISOString() })
+                .eq('user_id', state.user.id);
+            state.busy = false;
+            if (error) {
+                state.bannerError = friendlyError(error);
+            } else {
                 state.toast = 'Batas kembali ke standar.';
                 state.settingsOpen = false;
-                render();
+                await loadUserData();
             }
+            render();
             return;
         }
 
@@ -636,24 +696,33 @@
                 delBtn.addEventListener('blur', () => { clearTimeout(timer); disarm(); }, { once: true });
                 return;
             }
-            const user = currentUser();
-            if (user) {
-                user.expenses = user.expenses.filter((e) => e.id !== delBtn.dataset.deleteId);
-                saveDb();
+            state.busy = true;
+            render();
+            const { error } = await sb
+                .from('expenses')
+                .delete()
+                .eq('id', delBtn.dataset.deleteId)
+                .eq('user_id', state.user.id);
+            state.busy = false;
+            if (error) {
+                state.bannerError = friendlyError(error);
+            } else {
                 state.toast = 'Pengeluaran dihapus.';
-                render();
+                await loadUserData();
             }
+            render();
         }
     });
 
     // Submit handlers
     document.addEventListener('submit', async (event) => {
         const form = event.target;
-        if (!(form instanceof HTMLFormElement)) return;
+        if (!(form instanceof HTMLFormElement) || state.busy) return;
         event.preventDefault();
 
         const fd = new FormData(form);
         state.errors = {};
+        state.bannerError = null;
 
         if (form.id === 'auth-form') {
             const email = String(fd.get('email') || '').trim().toLowerCase();
@@ -664,24 +733,32 @@
                 const confirm = String(fd.get('password_confirmation') || '');
                 if (!name) state.errors.name = 'Isi nama kamu.';
                 if (!email || !email.includes('@')) state.errors.email = 'Format email tidak valid.';
-                else if (state.db.users.some((u) => u.email === email)) state.errors.email = 'Email ini sudah terdaftar.';
                 if (password.length < 6) state.errors.password = 'Kata sandi minimal 6 karakter.';
                 if (password !== confirm) state.errors.password_confirmation = 'Konfirmasi kata sandi tidak cocok.';
-
                 if (Object.keys(state.errors).length) { render(); return; }
 
-                const user = {
-                    id: 'u_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-                    name,
+                state.busy = true;
+                render();
+                const { data, error } = await sb.auth.signUp({
                     email,
-                    passwordHash: await hashPassword(password),
-                    budget: null,
-                    expenses: [],
-                };
-                state.db.users.push(user);
-                state.db.currentUserId = user.id;
-                saveDb();
-                state.toast = null;
+                    password,
+                    options: { data: { name } },
+                });
+                state.busy = false;
+
+                if (error) {
+                    state.errors.email = friendlyError(error);
+                    render();
+                    return;
+                }
+
+                if (data.session) {
+                    state.user = data.session.user;
+                    await loadUserData();
+                } else {
+                    state.authMode = 'login';
+                    state.toast = 'Pendaftaran berhasil! Cek emailmu untuk konfirmasi, lalu masuk.';
+                }
                 render();
                 return;
             }
@@ -690,22 +767,25 @@
             if (!password) state.errors.password = 'Isi kata sandi.';
             if (Object.keys(state.errors).length) { render(); return; }
 
-            const hash = await hashPassword(password);
-            const user = state.db.users.find((u) => u.email === email && u.passwordHash === hash);
-            if (!user) {
-                state.errors.email = 'Email atau kata sandi salah.';
+            state.busy = true;
+            render();
+            const { data, error } = await sb.auth.signInWithPassword({ email, password });
+            state.busy = false;
+
+            if (error) {
+                state.errors.email = friendlyError(error);
                 render();
                 return;
             }
-            state.db.currentUserId = user.id;
-            saveDb();
+
+            state.user = data.user;
             state.toast = null;
+            await loadUserData();
             render();
             return;
         }
 
-        const user = currentUser();
-        if (!user) return;
+        if (!state.user) return;
 
         if (form.id === 'budget-form') {
             const period = String(fd.get('period') || '');
@@ -717,15 +797,25 @@
                 render();
                 return;
             }
-            user.budget = {
+
+            state.busy = true;
+            render();
+            const { error } = await sb.from('budgets').upsert({
+                user_id: state.user.id,
                 amount,
                 period,
-                overrideDate: user.budget?.overrideDate || null,
-                overrideAmount: user.budget?.overrideAmount ?? null,
-            };
-            saveDb();
-            state.settingsOpen = false;
-            state.toast = 'Anggaran disimpan.';
+                updated_at: new Date().toISOString(),
+            }, { onConflict: 'user_id' });
+            state.busy = false;
+
+            if (error) {
+                state.bannerError = friendlyError(error);
+                state.settingsOpen = true;
+            } else {
+                state.settingsOpen = false;
+                state.toast = 'Anggaran disimpan.';
+                await loadUserData();
+            }
             render();
             return;
         }
@@ -738,11 +828,27 @@
                 render();
                 return;
             }
-            user.budget.overrideAmount = amount;
-            user.budget.overrideDate = state.selectedDate;
-            saveDb();
-            state.settingsOpen = false;
-            state.toast = 'Batas hari ini diubah.';
+
+            state.busy = true;
+            render();
+            const { error } = await sb
+                .from('budgets')
+                .update({
+                    override_amount: amount,
+                    override_date: state.selectedDate,
+                    updated_at: new Date().toISOString(),
+                })
+                .eq('user_id', state.user.id);
+            state.busy = false;
+
+            if (error) {
+                state.bannerError = friendlyError(error);
+                state.settingsOpen = true;
+            } else {
+                state.settingsOpen = false;
+                state.toast = 'Batas hari ini diubah.';
+                await loadUserData();
+            }
             render();
             return;
         }
@@ -758,36 +864,70 @@
             if (!CATEGORIES.includes(category)) state.errors.category = 'Pilih satu kategori.';
             if (!/^\d{4}-\d{2}-\d{2}$/.test(spentOn)) state.errors.spentOn = 'Tanggal tidak valid.';
             else if (spentOn > todayIso()) state.errors.spentOn = 'Tanggal tidak boleh di masa depan.';
-
             if (Object.keys(state.errors).length) { render(); return; }
 
+            state.busy = true;
+            render();
+
+            let error;
             if (state.editingExpenseId) {
-                const target = user.expenses.find((e) => e.id === state.editingExpenseId);
-                if (target) {
-                    target.amount = amount;
-                    target.name = name;
-                    target.category = category;
-                    target.spentOn = spentOn;
-                }
+                ({ error } = await sb
+                    .from('expenses')
+                    .update({
+                        name,
+                        category,
+                        amount,
+                        spent_on: spentOn,
+                        updated_at: new Date().toISOString(),
+                    })
+                    .eq('id', state.editingExpenseId)
+                    .eq('user_id', state.user.id));
+            } else {
+                ({ error } = await sb
+                    .from('expenses')
+                    .insert({
+                        user_id: state.user.id,
+                        name,
+                        category,
+                        amount,
+                        spent_on: spentOn,
+                    }));
+            }
+
+            state.busy = false;
+            if (error) {
+                state.bannerError = friendlyError(error);
+            } else {
+                state.toast = state.editingExpenseId ? 'Perubahan disimpan.' : 'Pengeluaran disimpan.';
                 state.editingExpenseId = null;
                 state.selectedDate = spentOn;
-                state.toast = 'Perubahan disimpan.';
-            } else {
-                user.expenses.push({
-                    id: 'e_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-                    amount,
-                    name,
-                    category,
-                    spentOn,
-                    createdAt: Date.now(),
-                });
-                state.selectedDate = spentOn;
-                state.toast = 'Pengeluaran disimpan.';
+                await loadUserData();
             }
-            saveDb();
             render();
         }
     });
 
-    render();
+    async function boot() {
+        render();
+        const { data } = await sb.auth.getSession();
+        state.user = data.session?.user || null;
+        if (state.user) {
+            await loadUserData();
+        }
+        state.booting = false;
+        render();
+
+        sb.auth.onAuthStateChange(async (event, session) => {
+            if (event === 'SIGNED_OUT') {
+                state.user = null;
+                state.budget = null;
+                state.expenses = [];
+                render();
+            } else if (event === 'TOKEN_REFRESHED' && session?.user) {
+                state.user = session.user;
+            }
+        });
+    }
+
+    boot();
 })();
