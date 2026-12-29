@@ -539,9 +539,11 @@
                                 : 'Belum punya akun? <a href="#register" data-switch-auth="register">Daftar sekarang</a>'
                             }
                         </p>
-                        <p class="auth-forgot">
-                            <a href="#forgot" data-switch-auth="forgot">Lupa kata sandi?</a>
-                        </p>
+                        ${isRegister ? '' : `
+                            <p class="auth-forgot">
+                                <a href="#forgot" data-switch-auth="forgot">Lupa kata sandi?</a>
+                            </p>
+                        `}
                     </div>
                 </section>
             </main>
