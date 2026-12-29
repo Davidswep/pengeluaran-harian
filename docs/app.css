@@ -1051,9 +1051,12 @@ input {
     color: #fff;
 }
 
-.forgot-btn {
-    width: 100%;
-    margin-top: 0.75rem;
+.auth-switch p {
+    margin: 0;
+}
+
+.auth-forgot {
+    margin-top: 0.45rem !important;
 }
 
 @keyframes toast-in {

@@ -532,13 +532,17 @@
                         </button>
                     </form>
 
-                    <p class="auth-switch">
-                        ${isRegister
-                            ? 'Sudah punya akun? <a href="#login" data-switch-auth="login">Masuk di sini</a>'
-                            : 'Belum punya akun? <a href="#register" data-switch-auth="register">Daftar sekarang</a>'
-                        }
-                    </p>
-                    <a href="#forgot" class="btn btn-ghost forgot-btn" data-switch-auth="forgot">Lupa kata sandi?</a>
+                    <div class="auth-switch">
+                        <p>
+                            ${isRegister
+                                ? 'Sudah punya akun? <a href="#login" data-switch-auth="login">Masuk di sini</a>'
+                                : 'Belum punya akun? <a href="#register" data-switch-auth="register">Daftar sekarang</a>'
+                            }
+                        </p>
+                        <p class="auth-forgot">
+                            <a href="#forgot" data-switch-auth="forgot">Lupa kata sandi?</a>
+                        </p>
+                    </div>
                 </section>
             </main>
         `;
