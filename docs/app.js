@@ -1060,22 +1060,25 @@
 
             state.busy = true;
             render();
-            const { data, error } = await sb.auth.updateUser({ password });
-            state.busy = false;
+            const { error } = await sb.auth.updateUser({ password });
 
             if (error) {
+                state.busy = false;
                 state.bannerError = friendlyError(error);
                 render();
                 return;
             }
 
+            await sb.auth.signOut();
+            state.busy = false;
             state.recoveryMode = false;
             state.authMode = 'login';
             saveLoginLimit({ attempts: 0, lockedUntil: 0 });
             savePendingVerify('');
-            state.user = data.user || state.user;
-            state.toast = 'Kata sandi berhasil diubah!';
-            await loadUserData();
+            state.user = null;
+            state.budget = null;
+            state.expenses = [];
+            state.toast = 'Kata sandi berhasil diubah. Silakan masuk dengan kata sandi barumu.';
             render();
             return;
         }
