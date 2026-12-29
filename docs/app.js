@@ -201,8 +201,8 @@
             if (btn instanceof HTMLButtonElement) {
                 btn.disabled = state.busy || state.resendCooldown > 0;
                 btn.textContent = state.resendCooldown > 0
-                    ? `Kirim ulang kode (${state.resendCooldown} dtk)`
-                    : 'Kirim ulang kode';
+                    ? `Kirim ulang email (${state.resendCooldown} dtk)`
+                    : 'Kirim ulang email';
             }
         }, 1000);
     }
@@ -271,38 +271,26 @@
                 <main class="page-narrow auth-page">
                     <div class="auth-head">
                         <h1 class="auth-brand">Pengeluaran Harian</h1>
-                        <p class="auth-sub">Verifikasi email untuk mengaktifkan akunmu.</p>
+                        <p class="auth-sub">Satu langkah lagi untuk mengaktifkan akunmu.</p>
                     </div>
 
                     ${renderNotices()}
 
                     <section class="panel" aria-labelledby="verify-title">
-                        <h2 class="panel-title" id="verify-title">Verifikasi email</h2>
+                        <h2 class="panel-title" id="verify-title">Cek email untuk verifikasi</h2>
                         <p class="muted intro-copy">
-                            Kami mengirim verifikasi ke <strong>${esc(state.pendingEmail)}</strong>. Masukkan <strong>kode OTP 6 digit</strong> dari email, atau klik <strong>link konfirmasi</strong> di email tersebut lalu kembali ke halaman ini.
+                            Kami sudah mengirim <strong>link konfirmasi</strong> ke <strong>${esc(state.pendingEmail)}</strong>. Buka kotak masuk (atau folder Spam), lalu klik <strong>Confirm email address</strong>.
                         </p>
 
-                        <form id="verify-form" class="stack" novalidate>
-                            <div class="field">
-                                <label for="otp_code">Kode OTP</label>
-                                <input id="otp_code" name="token" type="text" inputmode="numeric" autocomplete="one-time-code"
-                                       maxlength="8" autofocus required placeholder="123456"
-                                       class="otp-input ${err.token ? 'is-invalid' : ''}">
-                                ${err.token ? `<p class="error">${esc(err.token)}</p>` : ''}
-                            </div>
-
-                            <div class="otp-actions">
-                                <button type="submit" class="btn btn-primary" ${state.busy ? 'disabled' : ''}>
-                                    <span>${state.busy ? 'Memverifikasi...' : 'Verifikasi & Masuk'}</span>
-                                </button>
-                                <button type="button" class="btn btn-secondary" data-resend-otp ${state.busy || state.resendCooldown > 0 ? 'disabled' : ''}>
-                                    ${state.resendCooldown > 0 ? `Kirim ulang kode (${state.resendCooldown} dtk)` : 'Kirim ulang kode'}
-                                </button>
-                            </div>
-                        </form>
+                        <div class="otp-actions">
+                            <button type="button" class="btn btn-primary" data-switch-auth="login">Sudah verifikasi? Masuk</button>
+                            <button type="button" class="btn btn-secondary" data-resend-otp ${state.busy || state.resendCooldown > 0 ? 'disabled' : ''}>
+                                ${state.resendCooldown > 0 ? `Kirim ulang email (${state.resendCooldown} dtk)` : 'Kirim ulang email'}
+                            </button>
+                        </div>
 
                         <p class="auth-switch">
-                            Salah email? <a href="#register" data-switch-auth="register">Daftar ulang</a> · <a href="#login" data-switch-auth="login">Kembali ke masuk</a>
+                            Salah email? <a href="#register" data-switch-auth="register">Daftar dengan email lain</a>
                         </p>
                     </section>
                 </main>
@@ -696,7 +684,7 @@
             if (error) {
                 state.bannerError = friendlyError(error);
             } else {
-                state.toast = 'Kode OTP baru sudah dikirim ke emailmu.';
+                state.toast = 'Email verifikasi baru sudah dikirim.';
                 startResendCooldown(60);
             }
             render();
@@ -885,7 +873,7 @@
                 } else {
                     state.pendingEmail = email;
                     state.authMode = 'verify';
-                    state.toast = 'Kode OTP sudah dikirim ke emailmu.';
+                    state.toast = 'Link verifikasi sudah dikirim ke emailmu.';
                     startResendCooldown(60);
                 }
                 render();
@@ -905,7 +893,7 @@
                 if (/email not confirmed/i.test(String(error.message || ''))) {
                     state.pendingEmail = email;
                     state.authMode = 'verify';
-                    state.bannerError = 'Email belum diverifikasi. Masukkan kode OTP atau klik Kirim ulang kode.';
+                    state.bannerError = 'Email belum diverifikasi. Klik link di emailmu atau kirim ulang email verifikasi.';
                 } else {
                     state.errors.email = friendlyError(error);
                 }
