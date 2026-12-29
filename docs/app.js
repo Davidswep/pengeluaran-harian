@@ -32,7 +32,8 @@
         user: null,
         budget: null,
         expenses: [],
-        authMode: 'login', // 'login' | 'register' | 'verify'
+        authMode: 'login', // 'login' | 'register' | 'verify' | 'forgot' | 'reset'
+        recoveryMode: false,
         pendingEmail: loadPendingVerify(),
         resendCooldown: 0,
         authDraft: { name: '', email: '' },
@@ -288,6 +289,16 @@
                     ? `Kirim ulang email (${state.resendCooldown} dtk)`
                     : 'Kirim ulang email';
             }
+            const forgotBtn = document.querySelector('#forgot-form button[type="submit"]');
+            if (forgotBtn instanceof HTMLButtonElement) {
+                forgotBtn.disabled = state.busy || state.resendCooldown > 0;
+                const span = forgotBtn.querySelector('span');
+                if (span) {
+                    span.textContent = state.resendCooldown > 0
+                        ? `Tunggu ${state.resendCooldown} detik`
+                        : 'Kirim link reset';
+                }
+            }
         }, 1000);
     }
 
@@ -349,6 +360,83 @@
 
     function renderAuth() {
         const err = state.errors;
+
+        if (state.recoveryMode || state.authMode === 'reset') {
+            return `
+                <main class="page-narrow auth-page">
+                    <div class="auth-head">
+                        <h1 class="auth-brand">Pengeluaran Harian</h1>
+                        <p class="auth-sub">Buat kata sandi baru untuk akunmu.</p>
+                    </div>
+
+                    ${renderNotices()}
+
+                    <section class="panel" aria-labelledby="reset-title">
+                        <h2 class="panel-title" id="reset-title">Atur kata sandi baru</h2>
+
+                        <form id="reset-form" class="stack" novalidate>
+                            <div class="field">
+                                <label for="new_password">Kata sandi baru</label>
+                                <div class="password-wrap">
+                                    <input id="new_password" name="password" type="password" autocomplete="new-password" autofocus required
+                                           placeholder="Minimal 6 karakter" class="${err.password ? 'is-invalid' : ''}">
+                                    <button type="button" class="password-toggle" data-toggle-password="new_password" aria-label="Tampilkan kata sandi" aria-pressed="false">${ICONS.eye}</button>
+                                </div>
+                                ${err.password ? `<p class="error">${esc(err.password)}</p>` : ''}
+                            </div>
+
+                            <div class="field">
+                                <label for="new_password_confirmation">Ulangi kata sandi baru</label>
+                                <div class="password-wrap">
+                                    <input id="new_password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" required
+                                           placeholder="Ketik ulang kata sandi baru" class="${err.password_confirmation ? 'is-invalid' : ''}">
+                                    <button type="button" class="password-toggle" data-toggle-password="new_password_confirmation" aria-label="Tampilkan kata sandi" aria-pressed="false">${ICONS.eye}</button>
+                                </div>
+                                ${err.password_confirmation ? `<p class="error">${esc(err.password_confirmation)}</p>` : ''}
+                            </div>
+
+                            <button type="submit" class="btn btn-primary" ${state.busy ? 'disabled' : ''}>
+                                <span>${state.busy ? 'Menyimpan...' : 'Simpan kata sandi baru'}</span>
+                            </button>
+                        </form>
+                    </section>
+                </main>
+            `;
+        }
+
+        if (state.authMode === 'forgot') {
+            return `
+                <main class="page-narrow auth-page">
+                    <div class="auth-head">
+                        <h1 class="auth-brand">Pengeluaran Harian</h1>
+                        <p class="auth-sub">Masukkan email akunmu untuk menerima link reset kata sandi.</p>
+                    </div>
+
+                    ${renderNotices()}
+
+                    <section class="panel" aria-labelledby="forgot-title">
+                        <h2 class="panel-title" id="forgot-title">Lupa kata sandi</h2>
+
+                        <form id="forgot-form" class="stack" novalidate>
+                            <div class="field">
+                                <label for="forgot_email">Email</label>
+                                <input id="forgot_email" name="email" type="email" autocomplete="email" autofocus required
+                                       placeholder="nama@email.com" value="${esc(state.authDraft.email)}" class="${err.email ? 'is-invalid' : ''}">
+                                ${err.email ? `<p class="error">${esc(err.email)}</p>` : ''}
+                            </div>
+
+                            <button type="submit" class="btn btn-primary" ${state.busy || state.resendCooldown > 0 ? 'disabled' : ''}>
+                                <span>${state.busy ? 'Mengirim...' : (state.resendCooldown > 0 ? `Tunggu ${state.resendCooldown} detik` : 'Kirim link reset')}</span>
+                            </button>
+                        </form>
+
+                        <p class="auth-switch">
+                            Ingat kata sandimu? <a href="#login" data-switch-auth="login">Kembali ke masuk</a>
+                        </p>
+                    </section>
+                </main>
+            `;
+        }
 
         if (state.authMode === 'verify' || state.pendingEmail) {
             return `
@@ -414,7 +502,10 @@
                         </div>
 
                         <div class="field">
-                            <label for="password">Kata sandi</label>
+                            <div class="field-head">
+                                <label for="password">Kata sandi</label>
+                                ${isRegister ? '' : '<a href="#forgot" class="field-link" data-switch-auth="forgot">Lupa kata sandi?</a>'}
+                            </div>
                             <div class="password-wrap">
                                 <input id="password" name="password" type="password" autocomplete="${isRegister ? 'new-password' : 'current-password'}" required
                                        placeholder="${isRegister ? 'Minimal 6 karakter' : 'Masukkan kata sandi'}" class="${err.password ? 'is-invalid' : ''}">
@@ -727,7 +818,7 @@
             root.innerHTML = '<main class="page-narrow auth-page"><section class="panel"><p class="muted" style="margin:0;text-align:center;">Memuat...</p></section></main>';
             return;
         }
-        root.innerHTML = state.user ? renderHome() : renderAuth();
+        root.innerHTML = (state.user && !state.recoveryMode) ? renderHome() : renderAuth();
     }
 
     // Live Rupiah formatting
@@ -930,6 +1021,62 @@
         const fd = new FormData(form);
         state.errors = {};
         state.bannerError = null;
+
+        if (form.id === 'forgot-form') {
+            const email = String(fd.get('email') || '').trim().toLowerCase();
+            state.authDraft.email = email;
+            if (!email || !email.includes('@')) {
+                state.errors.email = 'Format email tidak valid.';
+                render();
+                return;
+            }
+            if (state.resendCooldown > 0) return;
+
+            state.busy = true;
+            render();
+            const { error } = await sb.auth.resetPasswordForEmail(email, {
+                redirectTo: window.location.origin + window.location.pathname,
+            });
+            state.busy = false;
+
+            if (error) {
+                state.errors.email = friendlyError(error);
+            } else {
+                state.toast = 'Link reset kata sandi sudah dikirim. Cek kotak masuk atau folder Spam.';
+                startResendCooldown(60);
+            }
+            render();
+            return;
+        }
+
+        if (form.id === 'reset-form') {
+            const password = String(fd.get('password') || '');
+            const confirm = String(fd.get('password_confirmation') || '');
+            if (password.length < 6) state.errors.password = 'Kata sandi minimal 6 karakter.';
+            if (password !== confirm) state.errors.password_confirmation = 'Konfirmasi kata sandi tidak cocok.';
+            if (Object.keys(state.errors).length) { render(); return; }
+
+            state.busy = true;
+            render();
+            const { data, error } = await sb.auth.updateUser({ password });
+            state.busy = false;
+
+            if (error) {
+                state.bannerError = friendlyError(error);
+                render();
+                return;
+            }
+
+            state.recoveryMode = false;
+            state.authMode = 'login';
+            saveLoginLimit({ attempts: 0, lockedUntil: 0 });
+            savePendingVerify('');
+            state.user = data.user || state.user;
+            state.toast = 'Kata sandi berhasil diubah!';
+            await loadUserData();
+            render();
+            return;
+        }
 
         if (form.id === 'verify-form') {
             const token = String(fd.get('token') || '').replace(/\D/g, '');
@@ -1194,12 +1341,23 @@
         // Register listener BEFORE getSession and defer async DB calls via setTimeout
         // to avoid Supabase JS v2's auth-lock deadlock inside onAuthStateChange.
         sb.auth.onAuthStateChange((event, session) => {
-            if (event === 'SIGNED_OUT') {
+            if (event === 'PASSWORD_RECOVERY') {
+                state.recoveryMode = true;
+                state.authMode = 'reset';
+                state.user = session?.user || state.user;
+                state.booting = false;
+                if (window.location.hash || window.location.search) {
+                    window.history.replaceState({}, document.title, window.location.pathname);
+                }
+                render();
+            } else if (event === 'SIGNED_OUT') {
+                state.recoveryMode = false;
                 state.user = null;
                 state.budget = null;
                 state.expenses = [];
                 render();
             } else if (event === 'SIGNED_IN' && session?.user) {
+                if (state.recoveryMode) return;
                 const wasWaitingVerify = Boolean(state.pendingEmail);
                 const wasLoggedOut = !state.user;
                 state.user = session.user;
@@ -1224,6 +1382,11 @@
                 state.user = session.user;
             }
         });
+
+        if (window.location.hash.includes('type=recovery')) {
+            state.recoveryMode = true;
+            state.authMode = 'reset';
+        }
 
         try {
             const { data, error } = await sb.auth.getSession();

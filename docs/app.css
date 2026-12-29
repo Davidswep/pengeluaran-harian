@@ -1027,6 +1027,30 @@ input {
     background: rgba(255, 255, 255, 0.16);
 }
 
+.field-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.4rem;
+}
+
+.field-head label {
+    margin-bottom: 0;
+}
+
+.field-link {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--accent-hover);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.field-link:hover {
+    color: #fff;
+}
+
 @keyframes toast-in {
     from {
         opacity: 0;
