@@ -43,6 +43,23 @@ it('logs in and logs out an existing user', function () {
     $this->assertGuest();
 });
 
+it('locks out login after 5 failed attempts', function () {
+    User::factory()->create(['email' => 'limit@example.com', 'password' => 'rahasia123']);
+
+    for ($i = 0; $i < 5; $i++) {
+        $this->post('/masuk', [
+            'email' => 'limit@example.com',
+            'password' => 'salah-terus',
+        ])->assertSessionHasErrors('email');
+    }
+
+    $this->post('/masuk', [
+        'email' => 'limit@example.com',
+        'password' => 'rahasia123',
+    ])->assertSessionHasErrors('email');
+    $this->assertGuest();
+});
+
 it('prevents users from viewing, editing or deleting another users expenses', function () {
     $owner = User::factory()->create();
     $other = User::factory()->create();

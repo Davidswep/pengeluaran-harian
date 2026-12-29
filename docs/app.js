@@ -2,6 +2,11 @@
     const SUPABASE_URL = 'https://raqdnttpopptfgclrung.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_6ON-4Q0mzoas1BfODjXVTw_EahKUApv';
 
+    const PENDING_VERIFY_KEY = 'pengeluaran_harian_pending_verify';
+    const LOGIN_LIMIT_KEY = 'pengeluaran_harian_login_limit';
+    const MAX_LOGIN_ATTEMPTS = 5;
+    const LOCKOUT_MS = 5 * 60 * 1000; // 5 menit
+
     const CATEGORIES = ['Makan', 'Transport', 'Belanja', 'Tagihan', 'Hiburan', 'Kesehatan', 'Lainnya'];
     const PERIODS = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan' };
     const STATUS_LABELS = { ok: 'Aman', warn: 'Hati-hati', over: 'Melebihi' };
@@ -28,7 +33,7 @@
         budget: null,
         expenses: [],
         authMode: 'login', // 'login' | 'register' | 'verify'
-        pendingEmail: '',
+        pendingEmail: loadPendingVerify(),
         resendCooldown: 0,
         selectedDate: todayIso(),
         editingExpenseId: null,
@@ -37,6 +42,82 @@
         errors: {},
         settingsOpen: false,
     };
+
+    function loadPendingVerify() {
+        try {
+            return localStorage.getItem(PENDING_VERIFY_KEY) || '';
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function savePendingVerify(email) {
+        state.pendingEmail = email || '';
+        try {
+            if (email) localStorage.setItem(PENDING_VERIFY_KEY, email);
+            else localStorage.removeItem(PENDING_VERIFY_KEY);
+        } catch (_) {}
+    }
+
+    function loadLoginLimit() {
+        try {
+            const raw = localStorage.getItem(LOGIN_LIMIT_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                return {
+                    attempts: Number(parsed.attempts) || 0,
+                    lockedUntil: Number(parsed.lockedUntil) || 0,
+                };
+            }
+        } catch (_) {}
+        return { attempts: 0, lockedUntil: 0 };
+    }
+
+    function saveLoginLimit(data) {
+        try {
+            if (data.attempts === 0 && data.lockedUntil === 0) {
+                localStorage.removeItem(LOGIN_LIMIT_KEY);
+            } else {
+                localStorage.setItem(LOGIN_LIMIT_KEY, JSON.stringify(data));
+            }
+        } catch (_) {}
+    }
+
+    function loginLockRemainingSec() {
+        const limit = loadLoginLimit();
+        if (limit.lockedUntil > Date.now()) {
+            return Math.ceil((limit.lockedUntil - Date.now()) / 1000);
+        }
+        if (limit.lockedUntil > 0 && limit.lockedUntil <= Date.now()) {
+            saveLoginLimit({ attempts: 0, lockedUntil: 0 });
+        }
+        return 0;
+    }
+
+    function formatCountdown(totalSec) {
+        const m = Math.floor(totalSec / 60);
+        const s = totalSec % 60;
+        return m > 0 ? `${m} menit ${s} detik` : `${s} detik`;
+    }
+
+    let lockTimer = null;
+    function ensureLockCountdown() {
+        if (lockTimer) clearInterval(lockTimer);
+        if (loginLockRemainingSec() <= 0) return;
+        lockTimer = setInterval(() => {
+            const rem = loginLockRemainingSec();
+            const msgEl = document.querySelector('[data-lock-msg]');
+            const btnEl = document.querySelector('#auth-form button[type="submit"]');
+            if (rem <= 0) {
+                clearInterval(lockTimer);
+                lockTimer = null;
+                render();
+                return;
+            }
+            if (msgEl) msgEl.textContent = `Terlalu banyak percobaan masuk gagal. Coba lagi dalam ${formatCountdown(rem)}.`;
+            if (btnEl instanceof HTMLButtonElement) btnEl.disabled = true;
+        }, 1000);
+    }
 
     function esc(str) {
         return String(str ?? '')
@@ -268,12 +349,12 @@
     function renderAuth() {
         const err = state.errors;
 
-        if (state.authMode === 'verify') {
+        if (state.authMode === 'verify' || state.pendingEmail) {
             return `
                 <main class="page-narrow auth-page">
                     <div class="auth-head">
                         <h1 class="auth-brand">Pengeluaran Harian</h1>
-                        <p class="auth-sub">Satu langkah lagi untuk mengaktifkan akunmu.</p>
+                        <p class="auth-sub">Verifikasi email wajib diselesaikan sebelum masuk.</p>
                     </div>
 
                     ${renderNotices()}
@@ -281,25 +362,24 @@
                     <section class="panel" aria-labelledby="verify-title">
                         <h2 class="panel-title" id="verify-title">Cek email untuk verifikasi</h2>
                         <p class="muted intro-copy">
-                            Kami sudah mengirim <strong>link konfirmasi</strong> ke <strong>${esc(state.pendingEmail)}</strong>. Buka kotak masuk (atau folder Spam), lalu klik <strong>Confirm email address</strong>.
+                            Kami sudah mengirim <strong>link konfirmasi</strong> ke <strong>${esc(state.pendingEmail)}</strong>. Buka kotak masuk (atau folder Spam), lalu klik <strong>Confirm email address</strong>. Halaman ini akan terbuka otomatis setelah email diverifikasi.
                         </p>
 
                         <div class="otp-actions">
-                            <button type="button" class="btn btn-primary" data-switch-auth="login">Sudah verifikasi? Masuk</button>
+                            <button type="button" class="btn btn-primary" data-check-verify ${state.busy ? 'disabled' : ''}>
+                                <span>${state.busy ? 'Memeriksa...' : 'Periksa status verifikasi'}</span>
+                            </button>
                             <button type="button" class="btn btn-secondary" data-resend-otp ${state.busy || state.resendCooldown > 0 ? 'disabled' : ''}>
                                 ${state.resendCooldown > 0 ? `Kirim ulang email (${state.resendCooldown} dtk)` : 'Kirim ulang email'}
                             </button>
                         </div>
-
-                        <p class="auth-switch">
-                            Salah email? <a href="#register" data-switch-auth="register">Daftar dengan email lain</a>
-                        </p>
                     </section>
                 </main>
             `;
         }
 
         const isRegister = state.authMode === 'register';
+        const lockSec = !isRegister ? loginLockRemainingSec() : 0;
         return `
             <main class="page-narrow auth-page">
                 <div class="auth-head">
@@ -354,7 +434,11 @@
                             </div>
                         ` : ''}
 
-                        <button type="submit" class="btn btn-primary" ${state.busy ? 'disabled' : ''}>
+                        ${lockSec > 0 ? `
+                            <p class="error" data-lock-msg role="alert">Terlalu banyak percobaan masuk gagal. Coba lagi dalam ${formatCountdown(lockSec)}.</p>
+                        ` : ''}
+
+                        <button type="submit" class="btn btn-primary" ${state.busy || lockSec > 0 ? 'disabled' : ''}>
                             <span>${state.busy ? 'Memproses...' : (isRegister ? 'Daftar' : 'Masuk')}</span>
                         </button>
                     </form>
@@ -680,10 +764,31 @@
         const switchAuth = el.closest('[data-switch-auth]');
         if (switchAuth) {
             event.preventDefault();
+            if (state.pendingEmail) return;
             state.authMode = switchAuth.dataset.switchAuth;
             state.errors = {};
             state.bannerError = null;
             state.toast = null;
+            render();
+            return;
+        }
+
+        if (el.closest('[data-check-verify]')) {
+            if (state.busy) return;
+            state.busy = true;
+            state.bannerError = null;
+            render();
+            const { data } = await sb.auth.getSession();
+            state.busy = false;
+            if (data.session?.user?.email_confirmed_at) {
+                state.user = data.session.user;
+                savePendingVerify('');
+                state.authMode = 'login';
+                state.toast = 'Email berhasil diverifikasi!';
+                await loadUserData();
+            } else {
+                state.bannerError = 'Email belum terverifikasi. Buka emailmu lalu klik link "Confirm email address" dulu.';
+            }
             render();
             return;
         }
@@ -890,13 +995,21 @@
 
                 if (data.session) {
                     state.user = data.session.user;
+                    savePendingVerify('');
                     await loadUserData();
                 } else {
-                    state.pendingEmail = email;
+                    savePendingVerify(email);
                     state.authMode = 'verify';
                     state.toast = 'Link verifikasi sudah dikirim ke emailmu.';
                     startResendCooldown(60);
                 }
+                render();
+                return;
+            }
+
+            const lockSec = loginLockRemainingSec();
+            if (lockSec > 0) {
+                ensureLockCountdown();
                 render();
                 return;
             }
@@ -912,16 +1025,29 @@
 
             if (error) {
                 if (/email not confirmed/i.test(String(error.message || ''))) {
-                    state.pendingEmail = email;
+                    savePendingVerify(email);
                     state.authMode = 'verify';
                     state.bannerError = 'Email belum diverifikasi. Klik link di emailmu atau kirim ulang email verifikasi.';
                 } else {
-                    state.errors.email = friendlyError(error);
+                    const limit = loadLoginLimit();
+                    const attempts = limit.attempts + 1;
+                    if (attempts >= MAX_LOGIN_ATTEMPTS) {
+                        saveLoginLimit({ attempts, lockedUntil: Date.now() + LOCKOUT_MS });
+                        ensureLockCountdown();
+                    } else {
+                        saveLoginLimit({ attempts, lockedUntil: 0 });
+                        const left = MAX_LOGIN_ATTEMPTS - attempts;
+                        state.errors.email = left <= 2
+                            ? `${friendlyError(error)} Sisa percobaan: ${left} kali.`
+                            : friendlyError(error);
+                    }
                 }
                 render();
                 return;
             }
 
+            saveLoginLimit({ attempts: 0, lockedUntil: 0 });
+            savePendingVerify('');
             state.user = data.user;
             state.toast = null;
             await loadUserData();
@@ -1056,10 +1182,35 @@
         const { data } = await sb.auth.getSession();
         state.user = data.session?.user || null;
         if (state.user) {
+            savePendingVerify('');
             await loadUserData();
+        } else if (state.pendingEmail) {
+            state.authMode = 'verify';
         }
         state.booting = false;
         render();
+        ensureLockCountdown();
+
+        window.addEventListener('beforeunload', (event) => {
+            if (!state.user && state.pendingEmail) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        });
+
+        window.addEventListener('focus', async () => {
+            if (!state.user && state.pendingEmail) {
+                const { data: refreshed } = await sb.auth.getSession();
+                if (refreshed.session?.user?.email_confirmed_at) {
+                    state.user = refreshed.session.user;
+                    savePendingVerify('');
+                    state.authMode = 'login';
+                    state.toast = 'Email berhasil diverifikasi!';
+                    await loadUserData();
+                    render();
+                }
+            }
+        });
 
         sb.auth.onAuthStateChange(async (event, session) => {
             if (event === 'SIGNED_OUT') {
@@ -1071,7 +1222,8 @@
                 const wasLoggedOut = !state.user;
                 state.user = session.user;
                 if (wasLoggedOut) {
-                    state.pendingEmail = '';
+                    savePendingVerify('');
+                    saveLoginLimit({ attempts: 0, lockedUntil: 0 });
                     state.authMode = 'login';
                     state.toast = 'Email berhasil diverifikasi!';
                     if (window.location.hash || window.location.search) {

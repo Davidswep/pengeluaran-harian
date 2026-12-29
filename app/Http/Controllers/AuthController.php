@@ -6,10 +6,16 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class AuthController extends Controller
 {
+    private const MAX_LOGIN_ATTEMPTS = 5;
+
+    private const LOCKOUT_SECONDS = 300;
+
     public function showLogin(): View
     {
         return view('auth.login');
@@ -26,12 +32,29 @@ class AuthController extends Controller
             'password.required' => 'Isi kata sandi.',
         ]);
 
-        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
+        $throttleKey = 'login:'.Str::lower($credentials['email']).'|'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($throttleKey, self::MAX_LOGIN_ATTEMPTS)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+
             return back()
-                ->withErrors(['email' => 'Email atau kata sandi salah.'])
+                ->withErrors(['email' => "Terlalu banyak percobaan masuk gagal. Coba lagi dalam {$seconds} detik."])
                 ->onlyInput('email');
         }
 
+        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
+            RateLimiter::hit($throttleKey, self::LOCKOUT_SECONDS);
+            $left = RateLimiter::remaining($throttleKey, self::MAX_LOGIN_ATTEMPTS);
+            $msg = $left === 0
+                ? 'Terlalu banyak percobaan masuk gagal. Coba lagi dalam 5 menit.'
+                : ($left <= 2 ? "Email atau kata sandi salah. Sisa percobaan: {$left} kali." : 'Email atau kata sandi salah.');
+
+            return back()
+                ->withErrors(['email' => $msg])
+                ->onlyInput('email');
+        }
+
+        RateLimiter::clear($throttleKey);
         $request->session()->regenerate();
 
         return redirect()->intended(route('home'));
