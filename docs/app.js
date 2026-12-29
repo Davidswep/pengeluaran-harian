@@ -502,10 +502,7 @@
                         </div>
 
                         <div class="field">
-                            <div class="field-head">
-                                <label for="password">Kata sandi</label>
-                                ${isRegister ? '' : '<a href="#forgot" class="field-link" data-switch-auth="forgot">Lupa kata sandi?</a>'}
-                            </div>
+                            <label for="password">Kata sandi</label>
                             <div class="password-wrap">
                                 <input id="password" name="password" type="password" autocomplete="${isRegister ? 'new-password' : 'current-password'}" required
                                        placeholder="${isRegister ? 'Minimal 6 karakter' : 'Masukkan kata sandi'}" class="${err.password ? 'is-invalid' : ''}">
@@ -541,6 +538,7 @@
                             : 'Belum punya akun? <a href="#register" data-switch-auth="register">Daftar sekarang</a>'
                         }
                     </p>
+                    <a href="#forgot" class="btn btn-ghost forgot-btn" data-switch-auth="forgot">Lupa kata sandi?</a>
                 </section>
             </main>
         `;
