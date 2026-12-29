@@ -15,6 +15,8 @@
         plus: '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
         down: '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',
         close: '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+        eye: '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+        eyeOff: '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17.5 17.5 0 0 1-3.2 4.3"/><path d="M6.6 6.6A17.3 17.3 0 0 0 2 12s3.5 7 10 7a10.4 10.4 0 0 0 5.4-1.5"/></svg>',
     };
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -332,16 +334,22 @@
 
                         <div class="field">
                             <label for="password">Kata sandi</label>
-                            <input id="password" name="password" type="password" autocomplete="${isRegister ? 'new-password' : 'current-password'}" required
-                                   placeholder="${isRegister ? 'Minimal 6 karakter' : 'Masukkan kata sandi'}" class="${err.password ? 'is-invalid' : ''}">
+                            <div class="password-wrap">
+                                <input id="password" name="password" type="password" autocomplete="${isRegister ? 'new-password' : 'current-password'}" required
+                                       placeholder="${isRegister ? 'Minimal 6 karakter' : 'Masukkan kata sandi'}" class="${err.password ? 'is-invalid' : ''}">
+                                <button type="button" class="password-toggle" data-toggle-password="password" aria-label="Tampilkan kata sandi" aria-pressed="false">${ICONS.eye}</button>
+                            </div>
                             ${err.password ? `<p class="error">${esc(err.password)}</p>` : ''}
                         </div>
 
                         ${isRegister ? `
                             <div class="field">
                                 <label for="password_confirmation">Ulangi kata sandi</label>
-                                <input id="password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" required
-                                       placeholder="Ketik ulang kata sandi" class="${err.password_confirmation ? 'is-invalid' : ''}">
+                                <div class="password-wrap">
+                                    <input id="password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" required
+                                           placeholder="Ketik ulang kata sandi" class="${err.password_confirmation ? 'is-invalid' : ''}">
+                                    <button type="button" class="password-toggle" data-toggle-password="password_confirmation" aria-label="Tampilkan kata sandi" aria-pressed="false">${ICONS.eye}</button>
+                                </div>
                                 ${err.password_confirmation ? `<p class="error">${esc(err.password_confirmation)}</p>` : ''}
                             </div>
                         ` : ''}
@@ -653,6 +661,19 @@
         if (el.closest('[data-dismiss-toast]')) {
             state.toast = null;
             render();
+            return;
+        }
+
+        const pwdToggle = el.closest('[data-toggle-password]');
+        if (pwdToggle) {
+            const target = document.getElementById(pwdToggle.dataset.togglePassword);
+            if (target instanceof HTMLInputElement) {
+                const show = target.type === 'password';
+                target.type = show ? 'text' : 'password';
+                pwdToggle.innerHTML = show ? ICONS.eyeOff : ICONS.eye;
+                pwdToggle.setAttribute('aria-label', show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+                pwdToggle.setAttribute('aria-pressed', String(show));
+            }
             return;
         }
 

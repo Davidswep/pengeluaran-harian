@@ -29,10 +29,16 @@
 
                 <div class="field">
                     <label for="password">Kata sandi</label>
-                    <input id="password" name="password" type="password" autocomplete="current-password" required
-                           placeholder="Masukkan kata sandi"
-                           @class(['is-invalid' => $errors->has('password')])
-                           @if ($errors->has('password')) aria-invalid="true" aria-describedby="password-error" @endif>
+                    <div class="password-wrap">
+                        <input id="password" name="password" type="password" autocomplete="current-password" required
+                               placeholder="Masukkan kata sandi"
+                               @class(['is-invalid' => $errors->has('password')])
+                               @if ($errors->has('password')) aria-invalid="true" aria-describedby="password-error" @endif>
+                        <button type="button" class="password-toggle" data-toggle-password="password" aria-label="Tampilkan kata sandi" aria-pressed="false">
+                            <span data-icon-show><x-icon name="eye" /></span>
+                            <span data-icon-hide hidden><x-icon name="eye-off" /></span>
+                        </button>
+                    </div>
                     @error('password') <p class="error" id="password-error">{{ $message }}</p> @enderror
                 </div>
 

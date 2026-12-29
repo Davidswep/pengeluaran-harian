@@ -31,17 +31,29 @@
 
                 <div class="field">
                     <label for="password">Kata sandi</label>
-                    <input id="password" name="password" type="password" autocomplete="new-password" required
-                           placeholder="Minimal 8 karakter"
-                           @class(['is-invalid' => $errors->has('password')])
-                           @if ($errors->has('password')) aria-invalid="true" aria-describedby="password-error" @endif>
+                    <div class="password-wrap">
+                        <input id="password" name="password" type="password" autocomplete="new-password" required
+                               placeholder="Minimal 8 karakter"
+                               @class(['is-invalid' => $errors->has('password')])
+                               @if ($errors->has('password')) aria-invalid="true" aria-describedby="password-error" @endif>
+                        <button type="button" class="password-toggle" data-toggle-password="password" aria-label="Tampilkan kata sandi" aria-pressed="false">
+                            <span data-icon-show><x-icon name="eye" /></span>
+                            <span data-icon-hide hidden><x-icon name="eye-off" /></span>
+                        </button>
+                    </div>
                     @error('password') <p class="error" id="password-error">{{ $message }}</p> @enderror
                 </div>
 
                 <div class="field">
                     <label for="password_confirmation">Ulangi kata sandi</label>
-                    <input id="password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" required
-                           placeholder="Ketik ulang kata sandi">
+                    <div class="password-wrap">
+                        <input id="password_confirmation" name="password_confirmation" type="password" autocomplete="new-password" required
+                               placeholder="Ketik ulang kata sandi">
+                        <button type="button" class="password-toggle" data-toggle-password="password_confirmation" aria-label="Tampilkan kata sandi" aria-pressed="false">
+                            <span data-icon-show><x-icon name="eye" /></span>
+                            <span data-icon-hide hidden><x-icon name="eye-off" /></span>
+                        </button>
+                    </div>
                 </div>
 
                 <button type="submit" class="btn btn-primary" data-loading-label="Mendaftar..."><span>Daftar</span></button>

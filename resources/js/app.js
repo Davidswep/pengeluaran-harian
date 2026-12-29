@@ -15,6 +15,20 @@ document.addEventListener('click', (event) => {
         return;
     }
 
+    const pwdToggle = event.target instanceof Element ? event.target.closest('[data-toggle-password]') : null;
+    if (pwdToggle) {
+        const target = document.getElementById(pwdToggle.dataset.togglePassword);
+        if (target instanceof HTMLInputElement) {
+            const show = target.type === 'password';
+            target.type = show ? 'text' : 'password';
+            pwdToggle.querySelector('[data-icon-show]')?.toggleAttribute('hidden', show);
+            pwdToggle.querySelector('[data-icon-hide]')?.toggleAttribute('hidden', !show);
+            pwdToggle.setAttribute('aria-label', show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+            pwdToggle.setAttribute('aria-pressed', String(show));
+        }
+        return;
+    }
+
     const button = event.target instanceof Element ? event.target.closest('[data-confirm-delete]') : null;
     if (!button) return;
 
