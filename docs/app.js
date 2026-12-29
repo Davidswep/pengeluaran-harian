@@ -399,6 +399,10 @@
                                 <span>${state.busy ? 'Menyimpan...' : 'Simpan kata sandi baru'}</span>
                             </button>
                         </form>
+
+                        <p class="auth-switch">
+                            <a href="#login" data-cancel-reset>Batal dan kembali ke masuk</a>
+                        </p>
                     </section>
                 </main>
             `;
@@ -857,6 +861,21 @@
             return;
         }
 
+        if (el.closest('[data-cancel-reset]')) {
+            event.preventDefault();
+            state.recoveryMode = false;
+            state.authMode = 'login';
+            state.errors = {};
+            state.bannerError = null;
+            if (window.location.hash || window.location.search) {
+                window.history.replaceState({}, document.title, window.location.pathname);
+            }
+            await sb.auth.signOut();
+            state.user = null;
+            render();
+            return;
+        }
+
         const switchAuth = el.closest('[data-switch-auth]');
         if (switchAuth) {
             event.preventDefault();
@@ -1080,6 +1099,9 @@
             state.user = null;
             state.budget = null;
             state.expenses = [];
+            if (window.location.hash || window.location.search) {
+                window.history.replaceState({}, document.title, window.location.pathname);
+            }
             state.toast = 'Kata sandi berhasil diubah. Silakan masuk dengan kata sandi barumu.';
             render();
             return;
@@ -1401,12 +1423,15 @@
                 state.bannerError = friendlyError(error);
             } else {
                 state.user = data.session?.user || null;
-                if (state.user) {
+                if (state.user && !state.recoveryMode) {
                     savePendingVerify('');
                     await loadUserData();
-                } else if (state.pendingEmail) {
+                } else if (!state.user && state.pendingEmail) {
                     state.authMode = 'verify';
                 }
+            }
+            if (window.location.hash.includes('access_token=') || window.location.hash.includes('type=recovery')) {
+                window.history.replaceState({}, document.title, window.location.pathname);
             }
         } catch (err) {
             state.bannerError = friendlyError(err);
