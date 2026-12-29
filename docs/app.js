@@ -277,9 +277,9 @@
                     ${renderNotices()}
 
                     <section class="panel" aria-labelledby="verify-title">
-                        <h2 class="panel-title" id="verify-title">Masukkan kode OTP</h2>
+                        <h2 class="panel-title" id="verify-title">Verifikasi email</h2>
                         <p class="muted intro-copy">
-                            Kami mengirim kode verifikasi ke <strong>${esc(state.pendingEmail)}</strong>. Cek kotak masuk atau folder spam.
+                            Kami mengirim verifikasi ke <strong>${esc(state.pendingEmail)}</strong>. Masukkan <strong>kode OTP 6 digit</strong> dari email, atau klik <strong>link konfirmasi</strong> di email tersebut lalu kembali ke halaman ini.
                         </p>
 
                         <form id="verify-form" class="stack" novalidate>
@@ -688,6 +688,9 @@
             const { error } = await sb.auth.resend({
                 type: 'signup',
                 email: state.pendingEmail,
+                options: {
+                    emailRedirectTo: window.location.origin + window.location.pathname,
+                },
             });
             state.busy = false;
             if (error) {
@@ -863,7 +866,10 @@
                 const { data, error } = await sb.auth.signUp({
                     email,
                     password,
-                    options: { data: { name } },
+                    options: {
+                        data: { name },
+                        emailRedirectTo: window.location.origin + window.location.pathname,
+                    },
                 });
                 state.busy = false;
 
@@ -1052,6 +1058,19 @@
                 state.budget = null;
                 state.expenses = [];
                 render();
+            } else if (event === 'SIGNED_IN' && session?.user) {
+                const wasLoggedOut = !state.user;
+                state.user = session.user;
+                if (wasLoggedOut) {
+                    state.pendingEmail = '';
+                    state.authMode = 'login';
+                    state.toast = 'Email berhasil diverifikasi!';
+                    if (window.location.hash || window.location.search) {
+                        window.history.replaceState({}, document.title, window.location.pathname);
+                    }
+                    await loadUserData();
+                    render();
+                }
             } else if (event === 'TOKEN_REFRESHED' && session?.user) {
                 state.user = session.user;
             }
