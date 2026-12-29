@@ -35,6 +35,7 @@
         authMode: 'login', // 'login' | 'register' | 'verify'
         pendingEmail: loadPendingVerify(),
         resendCooldown: 0,
+        authDraft: { name: '', email: '' },
         selectedDate: todayIso(),
         editingExpenseId: null,
         toast: null,
@@ -400,7 +401,7 @@
                             <div class="field">
                                 <label for="name">Nama</label>
                                 <input id="name" name="name" type="text" autocomplete="name" maxlength="80" autofocus required
-                                       placeholder="Nama panggilanmu" class="${err.name ? 'is-invalid' : ''}">
+                                       placeholder="Nama panggilanmu" value="${esc(state.authDraft.name)}" class="${err.name ? 'is-invalid' : ''}">
                                 ${err.name ? `<p class="error">${esc(err.name)}</p>` : ''}
                             </div>
                         ` : ''}
@@ -408,7 +409,7 @@
                         <div class="field">
                             <label for="email">Email</label>
                             <input id="email" name="email" type="email" autocomplete="email" ${isRegister ? '' : 'autofocus'} required
-                                   placeholder="nama@email.com" class="${err.email ? 'is-invalid' : ''}">
+                                   placeholder="nama@email.com" value="${esc(state.authDraft.email)}" class="${err.email ? 'is-invalid' : ''}">
                             ${err.email ? `<p class="error">${esc(err.email)}</p>` : ''}
                         </div>
 
@@ -965,9 +966,11 @@
         if (form.id === 'auth-form') {
             const email = String(fd.get('email') || '').trim().toLowerCase();
             const password = String(fd.get('password') || '');
+            state.authDraft.email = email;
 
             if (state.authMode === 'register') {
                 const name = String(fd.get('name') || '').trim();
+                state.authDraft.name = name;
                 const confirm = String(fd.get('password_confirmation') || '');
                 if (!name) state.errors.name = 'Isi nama kamu.';
                 if (!email || !email.includes('@')) state.errors.email = 'Format email tidak valid.';
@@ -1055,6 +1058,7 @@
 
             saveLoginLimit({ attempts: 0, lockedUntil: 0 });
             savePendingVerify('');
+            state.authDraft = { name: '', email: '' };
             state.user = data.user;
             state.toast = null;
             await loadUserData();
@@ -1186,17 +1190,61 @@
 
     async function boot() {
         render();
-        const { data } = await sb.auth.getSession();
-        state.user = data.session?.user || null;
-        if (state.user) {
-            savePendingVerify('');
-            await loadUserData();
-        } else if (state.pendingEmail) {
-            state.authMode = 'verify';
+
+        // Register listener BEFORE getSession and defer async DB calls via setTimeout
+        // to avoid Supabase JS v2's auth-lock deadlock inside onAuthStateChange.
+        sb.auth.onAuthStateChange((event, session) => {
+            if (event === 'SIGNED_OUT') {
+                state.user = null;
+                state.budget = null;
+                state.expenses = [];
+                render();
+            } else if (event === 'SIGNED_IN' && session?.user) {
+                const wasWaitingVerify = Boolean(state.pendingEmail);
+                const wasLoggedOut = !state.user;
+                state.user = session.user;
+                if (wasLoggedOut || wasWaitingVerify) {
+                    savePendingVerify('');
+                    saveLoginLimit({ attempts: 0, lockedUntil: 0 });
+                    state.authDraft = { name: '', email: '' };
+                    state.authMode = 'login';
+                    if (wasWaitingVerify) {
+                        state.toast = 'Email berhasil diverifikasi!';
+                    }
+                    if (window.location.hash || window.location.search) {
+                        window.history.replaceState({}, document.title, window.location.pathname);
+                    }
+                    setTimeout(async () => {
+                        await loadUserData();
+                        state.booting = false;
+                        render();
+                    }, 0);
+                }
+            } else if (event === 'TOKEN_REFRESHED' && session?.user) {
+                state.user = session.user;
+            }
+        });
+
+        try {
+            const { data, error } = await sb.auth.getSession();
+            if (error) {
+                state.bannerError = friendlyError(error);
+            } else {
+                state.user = data.session?.user || null;
+                if (state.user) {
+                    savePendingVerify('');
+                    await loadUserData();
+                } else if (state.pendingEmail) {
+                    state.authMode = 'verify';
+                }
+            }
+        } catch (err) {
+            state.bannerError = friendlyError(err);
+        } finally {
+            state.booting = false;
+            render();
+            ensureLockCountdown();
         }
-        state.booting = false;
-        render();
-        ensureLockCountdown();
 
         window.addEventListener('beforeunload', (event) => {
             if (!state.user && state.pendingEmail) {
@@ -1207,40 +1255,17 @@
 
         window.addEventListener('focus', async () => {
             if (!state.user && state.pendingEmail) {
-                const { data: refreshed } = await sb.auth.getSession();
-                if (refreshed.session?.user?.email_confirmed_at) {
-                    state.user = refreshed.session.user;
-                    savePendingVerify('');
-                    state.authMode = 'login';
-                    state.toast = 'Email berhasil diverifikasi!';
-                    await loadUserData();
-                    render();
-                }
-            }
-        });
-
-        sb.auth.onAuthStateChange(async (event, session) => {
-            if (event === 'SIGNED_OUT') {
-                state.user = null;
-                state.budget = null;
-                state.expenses = [];
-                render();
-            } else if (event === 'SIGNED_IN' && session?.user) {
-                const wasLoggedOut = !state.user;
-                state.user = session.user;
-                if (wasLoggedOut) {
-                    savePendingVerify('');
-                    saveLoginLimit({ attempts: 0, lockedUntil: 0 });
-                    state.authMode = 'login';
-                    state.toast = 'Email berhasil diverifikasi!';
-                    if (window.location.hash || window.location.search) {
-                        window.history.replaceState({}, document.title, window.location.pathname);
+                try {
+                    const { data: refreshed } = await sb.auth.getSession();
+                    if (refreshed.session?.user?.email_confirmed_at) {
+                        state.user = refreshed.session.user;
+                        savePendingVerify('');
+                        state.authMode = 'login';
+                        state.toast = 'Email berhasil diverifikasi!';
+                        await loadUserData();
+                        render();
                     }
-                    await loadUserData();
-                    render();
-                }
-            } else if (event === 'TOKEN_REFRESHED' && session?.user) {
-                state.user = session.user;
+                } catch (_) {}
             }
         });
     }
