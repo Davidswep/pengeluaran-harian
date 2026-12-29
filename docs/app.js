@@ -262,7 +262,7 @@
         if (/email not confirmed/i.test(msg)) return 'Email belum diverifikasi. Masukkan kode OTP dari emailmu.';
         if (/token has expired|invalid.*otp|otp.*expired|invalid.*token/i.test(msg)) return 'Kode OTP salah atau sudah kedaluwarsa. Coba kirim ulang kode.';
         if (/rate limit|for security purposes/i.test(msg)) return 'Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.';
-        if (/user already registered/i.test(msg)) return 'Email ini sudah terdaftar. Silakan masuk.';
+        if (/user already registered/i.test(msg)) return 'Akun sudah terdaftar. Silakan masuk.';
         if (/password should be at least/i.test(msg)) return 'Kata sandi minimal 6 karakter.';
         if (/relation .* does not exist|schema cache/i.test(msg)) {
             return 'Tabel database belum dibuat di Supabase. Jalankan file supabase/schema.sql di SQL Editor Supabase dulu.';
@@ -989,6 +989,13 @@
 
                 if (error) {
                     state.errors.email = friendlyError(error);
+                    render();
+                    return;
+                }
+
+                // Supabase returns an empty identities array when the email is already registered (with Confirm email ON).
+                if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+                    state.errors.email = 'Akun sudah terdaftar. Silakan masuk.';
                     render();
                     return;
                 }

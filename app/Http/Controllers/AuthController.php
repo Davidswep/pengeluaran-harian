@@ -76,7 +76,7 @@ class AuthController extends Controller
             'name.max' => 'Nama maksimal 80 karakter.',
             'email.required' => 'Isi alamat email.',
             'email.email' => 'Format email tidak valid.',
-            'email.unique' => 'Email ini sudah terdaftar.',
+            'email.unique' => 'Akun sudah terdaftar. Silakan masuk.',
             'password.required' => 'Isi kata sandi.',
             'password.min' => 'Kata sandi minimal 8 karakter.',
             'password.confirmed' => 'Konfirmasi kata sandi tidak cocok.',
