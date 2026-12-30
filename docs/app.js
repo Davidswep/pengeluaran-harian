@@ -134,6 +134,133 @@
         return Math.abs(Math.trunc(Number(n) || 0)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
     }
 
+    function formatCompactRupiah(amount) {
+        const sign = amount > 0 ? '+' : (amount < 0 ? '-' : '');
+        const abs = Math.abs(Math.trunc(Number(amount) || 0));
+        if (abs >= 1000000) {
+            const val = (abs / 1000000).toFixed(abs >= 10000000 ? 0 : 1).replace(/\.0$/, '').replace('.', ',');
+            return `${sign}${val}jt`;
+        }
+        if (abs >= 1000) {
+            const val = Math.round(abs / 1000);
+            return `${sign}${val}rb`;
+        }
+        return `${sign}${abs}`;
+    }
+
+    function formatShortMonth(year, monthIndex) {
+        return new Intl.DateTimeFormat('id-ID', { month: 'short' }).format(new Date(year, monthIndex, 1));
+    }
+
+    function formatLongMonth(year, monthIndex) {
+        return new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(new Date(year, monthIndex, 1));
+    }
+
+    function buildMonthlySavings(budget, expenses, selectedIso) {
+        const anchor = parseIso(selectedIso);
+        const months = [];
+        const budgetAmount = Number(budget.amount);
+
+        for (let offset = 5; offset >= 0; offset--) {
+            const d = new Date(anchor.getFullYear(), anchor.getMonth() - offset, 1);
+            const y = d.getFullYear();
+            const m = d.getMonth();
+            const daysInMonth = new Date(y, m + 1, 0).getDate();
+            const startIso = toIso(new Date(y, m, 1));
+            const endIso = toIso(new Date(y, m, daysInMonth));
+
+            const monthExpenses = expenses.filter((e) => e.spent_on >= startIso && e.spent_on <= endIso);
+            const spent = monthExpenses.reduce((sum, e) => sum + Number(e.amount), 0);
+
+            let monthlyBudget;
+            if (budget.period === 'monthly') monthlyBudget = budgetAmount;
+            else if (budget.period === 'weekly') monthlyBudget = Math.floor(budgetAmount / 7) * daysInMonth;
+            else monthlyBudget = budgetAmount * daysInMonth;
+
+            const hasData = monthExpenses.length > 0;
+            const saving = hasData ? monthlyBudget - spent : null;
+
+            months.push({
+                key: `${y}-${String(m + 1).padStart(2, '0')}`,
+                label: formatShortMonth(y, m),
+                fullLabel: formatLongMonth(y, m),
+                isCurrent: offset === 0,
+                hasData,
+                spent,
+                monthlyBudget,
+                saving,
+                monthExpenses,
+                daysInMonth,
+            });
+        }
+
+        const activeMonths = months.filter((m) => m.hasData);
+        const maxAbs = activeMonths.reduce((max, m) => Math.max(max, Math.abs(m.saving)), 0);
+        const totalSaving = activeMonths.reduce((sum, m) => sum + m.saving, 0);
+
+        let consistency = {
+            level: 'neutral',
+            label: 'Belum ada data',
+            detail: 'Mulai catat pengeluaran untuk melihat tren saving bulanan dan konsistensimu.',
+        };
+
+        if (activeMonths.length >= 2) {
+            const savedMonths = activeMonths.filter((m) => m.saving >= 0).length;
+            const ratio = savedMonths / activeMonths.length;
+            if (ratio >= 0.8) {
+                consistency = {
+                    level: 'ok',
+                    label: 'Konsisten',
+                    detail: `${savedMonths} dari ${activeMonths.length} bulan aktif berhasil hemat. Total saving: ${formatRupiah(totalSaving)}.`,
+                };
+            } else if (ratio >= 0.5) {
+                consistency = {
+                    level: 'warn',
+                    label: 'Cukup konsisten',
+                    detail: `${savedMonths} dari ${activeMonths.length} bulan aktif berhasil hemat. Jaga pengeluaran agar tetap di bawah anggaran.`,
+                };
+            } else {
+                consistency = {
+                    level: 'over',
+                    label: 'Belum konsisten',
+                    detail: `Baru ${savedMonths} dari ${activeMonths.length} bulan aktif yang hemat. Coba kurangi pengeluaran tidak penting.`,
+                };
+            }
+        } else if (activeMonths.length === 1) {
+            const m = activeMonths[0];
+            const dailyLimit = Math.floor(m.monthlyBudget / m.daysInMonth);
+            const byDay = {};
+            for (const e of m.monthExpenses) {
+                byDay[e.spent_on] = (byDay[e.spent_on] || 0) + Number(e.amount);
+            }
+            const dayTotals = Object.values(byDay);
+            const okDays = dayTotals.filter((t) => t <= dailyLimit).length;
+            const dayRatio = dayTotals.length ? okDays / dayTotals.length : 0;
+
+            if (dayRatio >= 0.8 && m.saving >= 0) {
+                consistency = {
+                    level: 'ok',
+                    label: 'Konsisten',
+                    detail: `${okDays} dari ${dayTotals.length} hari tercatat di ${m.fullLabel} sesuai batas harian. Estimasi saving bulan ini: ${formatRupiah(m.saving)}.`,
+                };
+            } else if (dayRatio >= 0.5) {
+                consistency = {
+                    level: 'warn',
+                    label: 'Cukup konsisten',
+                    detail: `${okDays} dari ${dayTotals.length} hari tercatat di ${m.fullLabel} sesuai batas harian. Estimasi saving: ${formatRupiah(m.saving)}.`,
+                };
+            } else {
+                consistency = {
+                    level: 'over',
+                    label: 'Belum konsisten',
+                    detail: `Baru ${okDays} dari ${dayTotals.length} hari tercatat di ${m.fullLabel} yang sesuai batas harian.`,
+                };
+            }
+        }
+
+        return { months, maxAbs, consistency };
+    }
+
     function formatRupiah(amount) {
         return `${amount < 0 ? '-' : ''}Rp ${formatNumber(amount)}`;
     }
@@ -326,13 +453,19 @@
             return;
         }
 
-        const [startIso, endIso] = periodBounds(state.budget.period, state.selectedDate);
+        const [periodStart, periodEnd] = periodBounds(state.budget.period, state.selectedDate);
+        const anchor = parseIso(state.selectedDate);
+        const sixMonthsStart = toIso(new Date(anchor.getFullYear(), anchor.getMonth() - 5, 1));
+        const monthEnd = toIso(new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0));
+        const fetchStart = sixMonthsStart < periodStart ? sixMonthsStart : periodStart;
+        const fetchEnd = monthEnd > periodEnd ? monthEnd : periodEnd;
+
         const { data: expenses, error: expErr } = await sb
             .from('expenses')
             .select('*')
             .eq('user_id', state.user.id)
-            .gte('spent_on', startIso)
-            .lte('spent_on', endIso)
+            .gte('spent_on', fetchStart)
+            .lte('spent_on', fetchEnd)
             .order('id', { ascending: false });
 
         if (expErr) {
@@ -704,6 +837,7 @@
         }
 
         const summary = summarize(budget, state.expenses, state.selectedDate);
+        const monthly = buildMonthlySavings(budget, state.expenses, state.selectedDate);
         const pct = Math.min(100, Math.round(summary.ratio * 100));
         const err = state.errors;
 
@@ -815,6 +949,41 @@
                             <p class="muted">Isi jumlah, nama produk, dan kategori di formulir, lalu tekan Simpan.</p>
                         </div>
                     `}
+                </section>
+
+                <section class="panel area-chart" aria-labelledby="chart-title">
+                    <div class="status-head">
+                        <h2 class="panel-title" id="chart-title">Grafik saving 6 bulan</h2>
+                        <span class="badge badge-${monthly.consistency.level}">${esc(monthly.consistency.label)}</span>
+                    </div>
+
+                    <p class="chart-summary">${esc(monthly.consistency.detail)}</p>
+
+                    <div class="saving-chart" role="img" aria-label="Grafik saving per bulan selama 6 bulan terakhir">
+                        ${monthly.months.map((m) => {
+                            const cls = !m.hasData ? 'is-empty' : (m.saving >= 0 ? 'is-save' : 'is-deficit');
+                            const heightPct = m.hasData && monthly.maxAbs > 0
+                                ? Math.max(12, Math.round((Math.abs(m.saving) / monthly.maxAbs) * 100))
+                                : 0;
+                            const tip = m.hasData
+                                ? `${m.fullLabel}: ${m.saving >= 0 ? 'Saving' : 'Melebihi'} ${formatRupiah(Math.abs(m.saving))} (pengeluaran ${formatRupiah(m.spent)})`
+                                : `${m.fullLabel}: Belum ada catatan`;
+                            return `
+                                <div class="chart-col ${cls} ${m.isCurrent ? 'is-current' : ''}" title="${esc(tip)}">
+                                    <span class="chart-val">${m.hasData ? esc(formatCompactRupiah(m.saving)) : '—'}</span>
+                                    <div class="chart-track">
+                                        <span class="chart-bar" style="height: ${heightPct}%"></span>
+                                    </div>
+                                    <span class="chart-label">${esc(m.label)}</span>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+
+                    <div class="chart-legend">
+                        <span class="legend-item"><span class="legend-dot save"></span>Hemat (di bawah anggaran)</span>
+                        <span class="legend-item"><span class="legend-dot deficit"></span>Melebihi anggaran</span>
+                    </div>
                 </section>
             </main>
         `;

@@ -157,13 +157,13 @@ body {
 .grid {
     display: grid;
     gap: 1.25rem;
-    grid-template-areas: 'entry' 'status' 'list';
+    grid-template-areas: 'entry' 'status' 'list' 'chart';
 }
 
 @media (min-width: 880px) {
     .grid {
         grid-template-columns: minmax(320px, 380px) 1fr;
-        grid-template-areas: 'entry status' 'entry list';
+        grid-template-areas: 'entry status' 'entry list' 'entry chart';
         align-items: start;
     }
 
@@ -183,6 +183,10 @@ body {
 
 .area-list {
     grid-area: list;
+}
+
+.area-chart {
+    grid-area: chart;
 }
 
 .page-narrow {
@@ -1057,6 +1061,142 @@ input {
 
 .auth-forgot {
     margin-top: 0.45rem !important;
+}
+
+/* ───────── Monthly saving chart ───────── */
+.badge-neutral {
+    color: var(--text-soft);
+}
+
+.chart-summary {
+    margin: 0 0 1rem;
+    font-size: 0.875rem;
+    color: var(--text-soft);
+}
+
+.saving-chart {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.5rem;
+    align-items: end;
+    padding: 0.75rem 0.25rem 0.25rem;
+}
+
+.chart-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.chart-val {
+    font-size: 0.6875rem;
+    font-weight: 700;
+    white-space: nowrap;
+    color: var(--text-soft);
+}
+
+.chart-col.is-save .chart-val {
+    color: var(--ok);
+}
+
+.chart-col.is-deficit .chart-val {
+    color: var(--over);
+}
+
+.chart-track {
+    width: 100%;
+    max-width: 44px;
+    height: 112px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 4px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.24);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.chart-bar {
+    width: 100%;
+    min-height: 6px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.16);
+    transition: height 350ms var(--ease);
+}
+
+.chart-col.is-save .chart-bar {
+    background: var(--ok-bar);
+}
+
+.chart-col.is-deficit .chart-bar {
+    background: var(--over-bar);
+}
+
+.chart-col.is-empty .chart-bar {
+    min-height: 3px;
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.chart-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-soft);
+}
+
+.chart-col.is-current .chart-label {
+    color: #fff;
+    font-weight: 700;
+}
+
+.chart-col.is-current .chart-track {
+    border-color: rgba(255, 255, 255, 0.45);
+}
+
+.chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.1rem;
+    margin-top: 0.85rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--hairline);
+    font-size: 0.75rem;
+    color: var(--text-soft);
+}
+
+.legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+}
+
+.legend-dot.save {
+    background: var(--ok-bar);
+}
+
+.legend-dot.deficit {
+    background: var(--over-bar);
+}
+
+@media (max-width: 420px) {
+    .saving-chart {
+        gap: 0.3rem;
+    }
+
+    .chart-val {
+        font-size: 0.625rem;
+    }
+
+    .chart-track {
+        height: 92px;
+    }
 }
 
 @keyframes toast-in {
